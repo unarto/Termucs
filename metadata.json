@@ -1,0 +1,6 @@
+{
+  "name": "TermuC",
+  "description": "A C/C++ mobile IDE and code editor for Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

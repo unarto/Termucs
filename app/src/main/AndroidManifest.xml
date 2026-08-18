@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools">
+
+    <queries>
+        <package android:name="com.termux"/>
+    </queries>
+
+	<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
+	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+	<uses-permission android:name="android.permission.INTERNET" />
+	<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+	<uses-permission android:name="android.permission.SYSTEM_OVERLAY_WINDOW" />
+	<uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
+
+    <application
+		android:name=".Application"
+		android:allowBackup="true"
+		android:icon="@mipmap/ic_launcher"
+		android:label="@string/app_name"
+		android:roundIcon="@mipmap/ic_launcher_round"
+        android:requestLegacyExternalStorage="true"
+		android:supportsRtl="true"
+		android:resizeableActivity="true"
+		android:theme="@style/AppTheme"
+		android:windowSoftInputMode="adjustResize"
+		android:configChanges="orientation|screenSize|keyboardHidden">
+		<activity
+            android:name=".MainActivity"
+            android:launchMode="singleTask"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Intent Filter untuk Open With / VIEW & EDIT file teks & kode sumber -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <!-- Skema content & file untuk berbagai MIME type teks dan source code -->
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+
+                <data android:mimeType="text/*" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/javascript" />
+                <data android:mimeType="application/x-javascript" />
+                <data android:mimeType="application/x-sh" />
+                <data android:mimeType="application/x-c" />
+                <data android:mimeType="application/x-c++" />
+                <data android:mimeType="application/x-csrc" />
+                <data android:mimeType="application/x-chdr" />
+                <data android:mimeType="application/x-c++src" />
+                <data android:mimeType="application/x-c++hdr" />
+                <data android:mimeType="application/x-java-source" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+
+            <!-- Intent Filter untuk menangani file berdasarkan ekstensi jika MIME type tidak terdeteksi spesifik -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+
+                <data android:pathPattern=".*\\.c" />
+                <data android:pathPattern=".*\\.cpp" />
+                <data android:pathPattern=".*\\.cxx" />
+                <data android:pathPattern=".*\\.cc" />
+                <data android:pathPattern=".*\\.h" />
+                <data android:pathPattern=".*\\.hpp" />
+                <data android:pathPattern=".*\\.java" />
+                <data android:pathPattern=".*\\.kt" />
+                <data android:pathPattern=".*\\.js" />
+                <data android:pathPattern=".*\\.json" />
+                <data android:pathPattern=".*\\.xml" />
+                <data android:pathPattern=".*\\.txt" />
+                <data android:pathPattern=".*\\.sh" />
+                <data android:pathPattern=".*\\.py" />
+                <data android:pathPattern=".*\\.md" />
+            </intent-filter>
+        </activity>
+		<activity
+			android:label="@string/settings"
+			android:name=".SettingsActivity"/>
+		<activity
+			android:icon="@android:drawable/ic_menu_close_clear_cancel"
+			android:name=".FileActivity"/>
+    </application>
+
+</manifest>
