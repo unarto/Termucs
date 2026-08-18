@@ -217,6 +217,12 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
 		if (uris.isEmpty()) return;
 
 		for (Uri uri : uris) {
+            if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+                try {
+                    getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                } catch (SecurityException ignored) {
+                }
+            }
 			File f = FileHelper.resolveUriToFile(this, uri);
 			if (f != null && f.exists()) {
 				File parent = f.getParentFile();
@@ -224,7 +230,7 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
 					pwd = parent;
 					refresh();
 				}
-				openFile(f);
+				openFile(f, uri);
 			} else {
 				toast(getString(R.string.open_failed) + ": " + (uri.getPath() != null ? uri.getPath() : uri.toString()));
 			}
@@ -514,6 +520,10 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
     }
 
 	boolean openFile(File f) {
+        return openFile(f, null);
+    }
+
+	boolean openFile(File f, Uri originalUri) {
 		String _it = f.getAbsolutePath();
 		int _i;
 		if (getFragmentManager().findFragmentByTag(_it) != null) {
@@ -521,7 +531,7 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
 		} else if ((_i = EditFragment.fileType(f)) >= 0) {
             Application app = Application.getInstance();
             Lsp lsp;
-            EditFragment ef = new EditFragment(f, _i);
+            EditFragment ef = new EditFragment(f, _i, originalUri);
 			if ("s" == Application.completion && ef.hasLsp() && (lsp=app.lsp).isEnded()) {
 				lsp.end();
 				lsp.start(this, app.hand);

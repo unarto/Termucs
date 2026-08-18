@@ -84,10 +84,11 @@ public class FileHelper {
 				if (displayName == null || displayName.isEmpty()) {
 					displayName = "file_" + System.currentTimeMillis();
 				}
+                String uniqueName = Math.abs(uri.toString().hashCode()) + "_" + displayName;
 				File targetDir = context.getExternalFilesDir("imported");
 				if (targetDir == null) targetDir = context.getCacheDir();
 				if (!targetDir.exists()) targetDir.mkdirs();
-				File targetFile = new File(targetDir, displayName);
+				File targetFile = new File(targetDir, uniqueName);
 
 				InputStream in = context.getContentResolver().openInputStream(uri);
 				if (in != null) {

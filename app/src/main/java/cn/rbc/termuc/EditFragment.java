@@ -8,6 +8,7 @@ import android.util.*;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
+import android.net.Uri;
 import cn.rbc.codeeditor.common.*;
 import cn.rbc.codeeditor.lang.*;
 import cn.rbc.codeeditor.lang.c.*;
@@ -34,9 +35,10 @@ TextEditor.OnEditedListener {
 	TYPE_BLOB = 0x80000000,
 	TYPE_MASK = TYPE_HEADER - 1;
     private final static int ACTION_BASE_ID = 0x80000000;
-	final static String FL = "f", TP = "t", TS = "s", VS = "v";
+	final static String FL = "f", TP = "t", TS = "s", VS = "v", URI = "u";
 	private File fl;
 	int type;
+    private Uri originalUri;
 	private String C;
 	private long lastModified;
 	private final List<Range> changes = new ArrayList<>();
@@ -48,8 +50,13 @@ TextEditor.OnEditedListener {
 	}
 
 	public EditFragment(File path, int type) {
+		this(path, type, null);
+	}
+
+	public EditFragment(File path, int type, Uri originalUri) {
 		fl = path;
 		this.type = type;
+        this.originalUri = originalUri;
 	}
 
 	@Override
@@ -84,6 +91,10 @@ TextEditor.OnEditedListener {
             mVer = savedInstanceState.getInt(VS, mVer);
             doc = Application.getInstance().load(pth);
             editor.setTextSize(savedInstanceState.getInt(TS));
+            String uriStr = (String)savedInstanceState.getCharSequence(URI);
+            if (uriStr != null) {
+                originalUri = Uri.parse(uriStr);
+            }
         }
         invalidateType();
         if (doc != null) {
@@ -338,10 +349,26 @@ TextEditor.OnEditedListener {
 		outState.putInt(TP, type);
 		outState.putInt(TS, (int)getView().getTextSize());
 		outState.putInt(VS, mVer);
+        if (originalUri != null) {
+            outState.putCharSequence(URI, originalUri.toString());
+        }
 	}
 
 	public void save() throws IOException {
-        Writer writer = new OutputStreamWriter(FileHelper.openOutputStream(fl));
+        OutputStream os;
+        if (originalUri != null && ContentResolver.SCHEME_CONTENT.equals(originalUri.getScheme())) {
+            try {
+                os = Application.getInstance().getContentResolver().openOutputStream(originalUri);
+                if (os == null) {
+                    throw new IOException("Cannot open output stream for URI: " + originalUri);
+                }
+            } catch (SecurityException e) {
+                throw new IOException("No permission to write to URI: " + originalUri, e);
+            }
+        } else {
+            os = FileHelper.openOutputStream(fl);
+        }
+        Writer writer = new OutputStreamWriter(os);
         Document doc = getView().getText();
         doc.markVersion();
         Reader rd = new CharSeqReader(doc);
