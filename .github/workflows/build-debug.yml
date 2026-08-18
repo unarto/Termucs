@@ -21,11 +21,11 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Generate fresh Gradle Wrapper JAR
-        run: |
-          rm -f gradle/wrapper/gradle-wrapper.jar
-          gradle wrapper --gradle-version 8.2 --distribution-type bin
-          chmod +x gradlew
+      - name: Setup Gradle Wrapper
+        run: gradle wrapper --gradle-version 8.10.2
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
 
       - name: Build debug apk
         run: ./gradlew assembleDebug --stacktrace
