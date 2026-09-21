@@ -35,10 +35,11 @@ TextEditor.OnEditedListener {
 	TYPE_BLOB = 0x80000000,
 	TYPE_MASK = TYPE_HEADER - 1;
     private final static int ACTION_BASE_ID = 0x80000000;
-	final static String FL = "f", TP = "t", TS = "s", VS = "v", URI = "u";
+	final static String FL = "f", TP = "t", TS = "s", VS = "v", URI = "u", URI_WRITE = "uw";
 	private File fl;
 	int type;
     private Uri originalUri;
+    private boolean originalUriWritable;
 	private String C;
 	private long lastModified;
 	private final List<Range> changes = new ArrayList<>();
@@ -50,13 +51,18 @@ TextEditor.OnEditedListener {
 	}
 
 	public EditFragment(File path, int type) {
-		this(path, type, null);
+		this(path, type, null, true);
 	}
 
 	public EditFragment(File path, int type, Uri originalUri) {
+		this(path, type, originalUri, false);
+	}
+
+	public EditFragment(File path, int type, Uri originalUri, boolean originalUriWritable) {
 		fl = path;
 		this.type = type;
         this.originalUri = originalUri;
+        this.originalUriWritable = originalUriWritable;
 	}
 
 	@Override
@@ -94,6 +100,7 @@ TextEditor.OnEditedListener {
             String uriStr = (String)savedInstanceState.getCharSequence(URI);
             if (uriStr != null) {
                 originalUri = Uri.parse(uriStr);
+                originalUriWritable = savedInstanceState.getBoolean(URI_WRITE, false);
             }
         }
         invalidateType();
@@ -351,34 +358,50 @@ TextEditor.OnEditedListener {
 		outState.putInt(VS, mVer);
         if (originalUri != null) {
             outState.putCharSequence(URI, originalUri.toString());
+            outState.putBoolean(URI_WRITE, originalUriWritable);
         }
 	}
 
+	public boolean isOpenWithFile() {
+        return originalUri != null;
+    }
+
+    public void cleanupOpenWithFile() {
+        if (originalUri != null && fl != null) {
+            FileHelper.deleteImportedFile(Application.getInstance(), fl);
+        }
+    }
+
 	public void save() throws IOException {
-        OutputStream os;
-        if (originalUri != null && ContentResolver.SCHEME_CONTENT.equals(originalUri.getScheme())) {
+        Document doc = getView().getText();
+        boolean contentUri = originalUri != null
+                && ContentResolver.SCHEME_CONTENT.equals(originalUri.getScheme());
+
+        if (contentUri) {
+            if (!originalUriWritable) {
+                throw new IOException("Open With file is read-only");
+            }
+
+            // Keep the local working copy in sync because clang/Termux compiles this path.
+            if (FileHelper.isImportedFile(Application.getInstance(), fl)) {
+                writeDocument(FileHelper.openOutputStream(fl), doc);
+            }
+
             try {
-                os = Application.getInstance().getContentResolver().openOutputStream(originalUri);
+                OutputStream os = Application.getInstance().getContentResolver()
+                        .openOutputStream(originalUri, "wt");
                 if (os == null) {
-                    throw new IOException("Cannot open output stream for URI: " + originalUri);
+                    throw new IOException("Cannot write Open With file");
                 }
+                writeDocument(os, doc);
             } catch (SecurityException e) {
-                throw new IOException("No permission to write to URI: " + originalUri, e);
+                throw new IOException("No permission to write Open With file", e);
             }
         } else {
-            os = FileHelper.openOutputStream(fl);
+            writeDocument(FileHelper.openOutputStream(fl), doc);
         }
-        Writer writer = new OutputStreamWriter(os);
-        Document doc = getView().getText();
+
         doc.markVersion();
-        Reader rd = new CharSeqReader(doc);
-        char[] buf = new char[1024];
-        int i;
-        while ((i = rd.read(buf)) != -1) {
-            writer.write(buf, 0, i);
-        }
-        rd.close();
-        writer.close();
         lastModified = FileHelper.lastModified(fl);
         getView().setEdited(doc.getMarkedVersion() != doc.getCurrentVersion());
         if ("s" == Application.completion && hasLsp()) {
@@ -386,26 +409,50 @@ TextEditor.OnEditedListener {
         }
     }
 
+    private void writeDocument(OutputStream os, Document doc) throws IOException {
+        try (Writer writer = new OutputStreamWriter(os);
+             Reader rd = new CharSeqReader(doc)) {
+            char[] buf = new char[1024];
+            int i;
+            while ((i = rd.read(buf)) != -1) {
+                writer.write(buf, 0, i);
+            }
+        }
+    }
+
+    private InputStream openReadStream() throws IOException {
+        if (originalUri != null && ContentResolver.SCHEME_CONTENT.equals(originalUri.getScheme())) {
+            try {
+                InputStream in = Application.getInstance().getContentResolver().openInputStream(originalUri);
+                if (in != null) return in;
+            } catch (SecurityException | FileNotFoundException ignored) {
+                // A non-persistable grant may disappear after process recreation.
+                // Fall back to the local working copy in that case.
+            }
+        }
+        return FileHelper.openInputStream(fl);
+    }
+
 	public Document load(TextEditor ed) throws IOException {
-		Reader fr = new InputStreamReader(FileHelper.openInputStream(fl));
-		char[] buf = new char[1024];
-        int i;
-        Document doc = ed.getText();
-        StringBuilder sb = new StringBuilder();
-        doc.delete(0, doc.length() - 1, 0L, false);
-        while ((i = fr.read(buf)) != -1) {
-            sb.append(buf, 0, i);
+        try (Reader fr = new InputStreamReader(openReadStream())) {
+            char[] buf = new char[1024];
+            int i;
+            Document doc = ed.getText();
+            StringBuilder sb = new StringBuilder();
+            doc.delete(0, doc.length() - 1, 0L, false);
+            while ((i = fr.read(buf)) != -1) {
+                sb.append(buf, 0, i);
+            }
+            doc.setText(sb);
+            doc.resetUndos();
+            doc.clearSpans();
+            doc.analyzeWordWrap();
+            if (hasLsp() && "s" == Application.completion) {
+                doc.setOnTextChangeListener(this);
+            }
+            return doc;
         }
-		fr.close();
-        doc.setText(sb);
-        doc.resetUndos();
-        doc.clearSpans();
-        doc.analyzeWordWrap();
-		if (hasLsp() && "s" == Application.completion) {
-			doc.setOnTextChangeListener(this);
-        }
-		return doc;
-	}
+    }
 
 	public File getFile() {
 		return fl;
@@ -414,7 +461,7 @@ TextEditor.OnEditedListener {
 	public static int fileType(File pwd) {
 		String _it = pwd.getName();
         int idx = _it.lastIndexOf(".");
-        String exts = idx >= 0 ? _it.substring(idx+1) : "";
+        String exts = idx >= 0 ? _it.substring(idx+1).toLowerCase(Locale.ROOT) : "";
         switch (exts) {
             case "c": return TYPE_C;
             case "cpp":

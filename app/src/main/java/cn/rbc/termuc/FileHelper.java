@@ -77,37 +77,72 @@ public class FileHelper {
 				if (cursor != null) cursor.close();
 			}
 
-			// 3. Jika content:// dari provider aplikasi lain (misal X-plore fileprovider atau private provider),
-			// salin via ContentResolver InputStream ke storage lokal TermuC agar dapat dibaca/diedit
+			// 3. content:// yang tidak punya path file nyata: buat working copy lokal.
+			File partialFile = null;
 			try {
 				String displayName = queryDisplayName(context, uri);
 				if (displayName == null || displayName.isEmpty()) {
 					displayName = "file_" + System.currentTimeMillis();
 				}
-                String uniqueName = Math.abs(uri.toString().hashCode()) + "_" + displayName;
-				File targetDir = context.getExternalFilesDir("imported");
-				if (targetDir == null) targetDir = context.getCacheDir();
-				if (!targetDir.exists()) targetDir.mkdirs();
+                displayName = new File(displayName).getName().replace('\\', '_').replace('/', '_');
+                String uniqueName = Integer.toHexString(uri.toString().hashCode()) + "_" + displayName;
+				File targetDir = getImportedDir(context);
+				if (!targetDir.exists() && !targetDir.mkdirs()) return null;
 				File targetFile = new File(targetDir, uniqueName);
+                partialFile = new File(targetDir, uniqueName + ".part");
+                if (partialFile.exists()) partialFile.delete();
 
-				InputStream in = context.getContentResolver().openInputStream(uri);
-				if (in != null) {
-					OutputStream out = new FileOutputStream(targetFile);
-					byte[] buf = new byte[4096];
-					int len;
-					while ((len = in.read(buf)) > 0) {
-						out.write(buf, 0, len);
-					}
-					in.close();
-					out.close();
-					return targetFile;
-				}
+                try (InputStream in = context.getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(partialFile)) {
+                    if (in == null) return null;
+                    byte[] buf = new byte[8192];
+                    int len;
+                    while ((len = in.read(buf)) != -1) {
+                        out.write(buf, 0, len);
+                    }
+                }
+
+                if (targetFile.exists() && !targetFile.delete()) {
+                    partialFile.delete();
+                    return null;
+                }
+                if (!partialFile.renameTo(targetFile)) {
+                    partialFile.delete();
+                    return null;
+                }
+                return targetFile;
 			} catch (Exception e) {
+                if (partialFile != null) partialFile.delete();
 				e.printStackTrace();
 			}
 		}
 		return null;
 	}
+
+
+    private static File getImportedDir(Context context) {
+        File dir = context.getExternalFilesDir("imported");
+        if (dir == null) {
+            dir = new File(context.getCacheDir(), "imported");
+        }
+        return dir;
+    }
+
+    public static boolean isImportedFile(Context context, File file) {
+        if (context == null || file == null) return false;
+        try {
+            String dirPath = getImportedDir(context).getCanonicalPath() + File.separator;
+            return file.getCanonicalPath().startsWith(dirPath);
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    public static void deleteImportedFile(Context context, File file) {
+        if (isImportedFile(context, file) && file.exists()) {
+            file.delete();
+        }
+    }
 
 	public static String queryDisplayName(Context context, Uri uri) {
 		Cursor cursor = null;

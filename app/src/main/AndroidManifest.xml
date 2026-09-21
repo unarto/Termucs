@@ -58,7 +58,6 @@
                 <data android:mimeType="application/x-c++src" />
                 <data android:mimeType="application/x-c++hdr" />
                 <data android:mimeType="application/x-java-source" />
-                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
             <!-- Intent Filter file extensions with *.* mimeType for content scheme -->

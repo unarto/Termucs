@@ -176,26 +176,21 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
 		}
 
 		List<Uri> uris = new ArrayList<>();
-
-		// 1. Ambil dari intent.getData()
 		Uri dataUri = intent.getData();
 		if (dataUri != null) {
 			uris.add(dataUri);
 		}
 
-		// 2. Ambil dari ClipData jika ada (multiple items)
 		ClipData clipData = intent.getClipData();
 		if (clipData != null) {
 			for (int i = 0; i < clipData.getItemCount(); i++) {
-				ClipData.Item item = clipData.getItemAt(i);
-				Uri u = item.getUri();
+				Uri u = clipData.getItemAt(i).getUri();
 				if (u != null && !uris.contains(u)) {
 					uris.add(u);
 				}
 			}
 		}
 
-		// 3. Fallback: Ambil dari Intent.EXTRA_STREAM
 		if (uris.isEmpty()) {
 			if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
 				ArrayList<Uri> streamList = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
@@ -216,25 +211,51 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
 
 		if (uris.isEmpty()) return;
 
-		for (Uri uri : uris) {
-            if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
-                try {
-                    getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                } catch (SecurityException ignored) {
-                }
-            }
-			File f = FileHelper.resolveUriToFile(this, uri);
-			if (f != null && f.exists()) {
-				File parent = f.getParentFile();
-				if (parent != null && parent.exists() && parent.isDirectory()) {
-					pwd = parent;
-					refresh();
+		final int intentFlags = intent.getFlags();
+		final int grantFlags = intentFlags
+				& (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+		final boolean persistable = (intentFlags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0;
+		final ArrayList<Uri> pendingUris = new ArrayList<>(uris);
+
+		if (persistable && grantFlags != 0) {
+			for (Uri uri : pendingUris) {
+				if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) continue;
+				try {
+					getContentResolver().takePersistableUriPermission(uri, grantFlags);
+				} catch (SecurityException ignored) {
+					// Temporary URI permission is still valid for the current activity lifetime.
 				}
-				openFile(f, uri);
-			} else {
-				toast(getString(R.string.open_failed) + ": " + (uri.getPath() != null ? uri.getPath() : uri.toString()));
 			}
 		}
+
+		new Thread(() -> {
+			for (final Uri uri : pendingUris) {
+				final boolean contentUri = ContentResolver.SCHEME_CONTENT.equals(uri.getScheme());
+				final boolean writable = !contentUri
+						|| (grantFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0;
+				final File f = FileHelper.resolveUriToFile(MainActivity.this, uri);
+				runOnUiThread(() -> {
+					if (f == null || !f.exists()) {
+						toast(getString(R.string.open_failed) + ": "
+								+ (uri.getPath() != null ? uri.getPath() : uri.toString()));
+						return;
+					}
+
+					if (!FileHelper.isImportedFile(MainActivity.this, f)) {
+						File parent = f.getParentFile();
+						if (parent != null && parent.exists() && parent.isDirectory()) {
+							pwd = parent;
+							refresh();
+						}
+					}
+
+					if (!openFile(f, uri, writable)) {
+						FileHelper.deleteImportedFile(MainActivity.this, f);
+						toast(getString(R.string.open_failed) + ": " + f.getName());
+					}
+				});
+			}
+		}, "OpenWithResolver").start();
 	}
 
 	@Override
@@ -520,10 +541,14 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
     }
 
 	boolean openFile(File f) {
-        return openFile(f, null);
+        return openFile(f, null, true);
     }
 
 	boolean openFile(File f, Uri originalUri) {
+        return openFile(f, originalUri, true);
+    }
+
+	boolean openFile(File f, Uri originalUri, boolean originalUriWritable) {
 		String _it = f.getAbsolutePath();
 		int _i;
 		if (getFragmentManager().findFragmentByTag(_it) != null) {
@@ -531,7 +556,7 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
 		} else if ((_i = EditFragment.fileType(f)) >= 0) {
             Application app = Application.getInstance();
             Lsp lsp;
-            EditFragment ef = new EditFragment(f, _i, originalUri);
+            EditFragment ef = new EditFragment(f, _i, originalUri, originalUriWritable);
 			if ("s" == Application.completion && ef.hasLsp() && (lsp=app.lsp).isEnded()) {
 				lsp.end();
 				lsp.start(this, app.hand);
@@ -655,6 +680,9 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
 					toast(getText(R.string.saved));
 				} catch (IOException e) {
 					e.printStackTrace();
+                    if (lastFrag != null && lastFrag.isOpenWithFile()) {
+                        toast(e.getMessage() != null ? e.getMessage() : getString(R.string.open_failed));
+                    }
 				}
 				break;
 			case R.id.search:
@@ -736,6 +764,7 @@ HeaderAdapter.OnChangedListener, View.OnLayoutChangeListener {
         app.lsp.didClose(frg.getFile());
         app.hand.cacheData.remove(file);
         app.load(file);
+        frg.cleanupOpenWithFile();
     }
 
     public void inputKey(View view) {
